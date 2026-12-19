@@ -1,3 +1,4 @@
+import re
 from difflib import SequenceMatcher
 from logging import getLogger
 
@@ -11,28 +12,45 @@ LOG = getLogger(__name__)
 
 # Below this combined title/artist similarity a search hit is treated as "no match".
 MIN_MATCH_SCORE = 0.5
+# Title and artist must each also be this close on their own, so a hit with the right artist but
+# the wrong song (or the right song by someone else) is reported as a miss instead.
+MIN_TITLE_SCORE = 0.7
+MIN_ARTIST_SCORE = 0.6
 
 
 def _norm(s: str) -> str:
     s = s.lower().replace("&", "and")
-    return "".join(c for c in s if c.isalnum() or c.isspace()).strip()
+    return " ".join("".join(c for c in s if c.isalnum() or c.isspace()).split())
+
+
+def _clean_title(name: str) -> str:
+    # Drop Spotify decorations: "Song - 2008 Remaster", "Song (Live)", "Song [Remastered]".
+    name = re.sub(r"\s*[(\[].*?[)\]]", "", name)
+    return name.split(" - ")[0]
 
 
 def _similarity(a: str, b: str) -> float:
     a, b = _norm(a), _norm(b)
     if not a or not b:
         return 0.0
-    # Spotify titles often carry suffixes like "- Remastered 2011"; a prefix hit counts as a full match.
-    if b.startswith(a) or a.startswith(b):
+    # Spotify titles often carry suffixes like "- Remastered 2011", and the card often shortens
+    # titles ("Better Start" for "Baby, Better Start Turnin' Em Down"): a prefix or whole-word hit is a full match.
+    if b.startswith(a) or a.startswith(b) or f" {a} " in f" {b} " or f" {b} " in f" {a} ":
         return 1.0
     return SequenceMatcher(None, a, b).ratio()
 
 
+def _title_score(item: dict, title: str) -> float:
+    return max(_similarity(title, item["name"]), _similarity(title, _clean_title(item["name"])))
+
+
 def _score(item: dict, title: str, artist: str) -> float:
-    title_score = _similarity(title, item["name"])
+    title_score = _title_score(item, title)
     artist_score = max((_similarity(artist, a["name"]) for a in item["artists"]), default=0.0)
     # Handwritten credits like "Townshend & Lane" list several artists; compare against all of them too.
     artist_score = max(artist_score, _similarity(artist, ", ".join(a["name"] for a in item["artists"])))
+    if title_score < MIN_TITLE_SCORE or artist_score < MIN_ARTIST_SCORE:
+        return 0.0
     return 0.6 * title_score + 0.4 * artist_score
 
 
