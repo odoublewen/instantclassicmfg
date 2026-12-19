@@ -1,30 +1,97 @@
-from icm.spotify import spotify_auth
-
+import re
+from difflib import SequenceMatcher
 from logging import getLogger
 
+from dotenv import load_dotenv
+from spotipy.exceptions import SpotifyException
+
+load_dotenv()
+from icm.spotify import spotify_auth
+
 LOG = getLogger(__name__)
+
+# Below this combined title/artist similarity a search hit is treated as "no match".
+MIN_MATCH_SCORE = 0.5
+# Title and artist must each also be this close on their own, so a hit with the right artist but
+# the wrong song (or the right song by someone else) is reported as a miss instead.
+MIN_TITLE_SCORE = 0.7
+MIN_ARTIST_SCORE = 0.6
+
+
+def _norm(s: str) -> str:
+    s = s.lower().replace("&", "and")
+    return " ".join("".join(c for c in s if c.isalnum() or c.isspace()).split())
+
+
+def _clean_title(name: str) -> str:
+    # Drop Spotify decorations: "Song - 2008 Remaster", "Song (Live)", "Song [Remastered]".
+    name = re.sub(r"\s*[(\[].*?[)\]]", "", name)
+    return name.split(" - ")[0]
+
+
+def _similarity(a: str, b: str) -> float:
+    a, b = _norm(a), _norm(b)
+    if not a or not b:
+        return 0.0
+    # Spotify titles often carry suffixes like "- Remastered 2011", and the card often shortens
+    # titles ("Better Start" for "Baby, Better Start Turnin' Em Down"): a prefix or whole-word hit is a full match.
+    if b.startswith(a) or a.startswith(b) or f" {a} " in f" {b} " or f" {b} " in f" {a} ":
+        return 1.0
+    return SequenceMatcher(None, a, b).ratio()
+
+
+def _title_score(item: dict, title: str) -> float:
+    return max(_similarity(title, item["name"]), _similarity(title, _clean_title(item["name"])))
+
+
+def _score(item: dict, title: str, artist: str) -> float:
+    title_score = _title_score(item, title)
+    artist_score = max((_similarity(artist, a["name"]) for a in item["artists"]), default=0.0)
+    # Handwritten credits like "Townshend & Lane" list several artists; compare against all of them too.
+    artist_score = max(artist_score, _similarity(artist, ", ".join(a["name"] for a in item["artists"])))
+    if title_score < MIN_TITLE_SCORE or artist_score < MIN_ARTIST_SCORE:
+        return 0.0
+    return 0.6 * title_score + 0.4 * artist_score
 
 
 class MixTapeBuilder:
 
-    def __init__(self, username):
-        self.username = username
+    def __init__(self):
         self.sp = spotify_auth()
+        self._user_id = None
+        self.misses: dict[str, list[str]] = {}
+        self.failures: list[str] = []
 
-    def _find_spotify_track(self, track, artist):
-        query = f"track:{track} artist:{artist}"
-        LOG.info(f"Searching for {track} {artist}")
-        results = self.sp.search(query, type="track", market="US")
-        if results and results.get("tracks") and results["tracks"].get("items"):
-            # print(json.dumps(results['tracks']['items'][0], indent=2))
-            result = results["tracks"]["items"][0]
-            artists_str = ", ".join([artist["name"] for artist in result["artists"]])
-            LOG.info(
-                "Found track: {name} -- {artists_str} <id:{id}>".format(artists_str=artists_str, **result)
-            )
-            return results["tracks"]["items"][0]["id"]
-        else:
-            LOG.warning("No search results!")
+    @property
+    def user_id(self) -> str:
+        # Looked up lazily so dry runs and --refresh don't need the extra API call.
+        if self._user_id is None:
+            self._user_id = self.sp.me()["id"]
+        return self._user_id
+        self.misses: dict[str, list[str]] = {}
+
+    def _search(self, query: str) -> list[dict]:
+        results = self.sp.search(query, type="track", market="US", limit=10)
+        return (results or {}).get("tracks", {}).get("items") or []
+
+    def _find_spotify_track(self, title, artist):
+        LOG.info(f"Searching for {title} -- {artist}")
+        best, best_score = None, 0.0
+        for query in (f"track:{title} artist:{artist}", f"{title} {artist}"):
+            for item in self._search(query):
+                score = _score(item, title, artist)
+                if score > best_score:
+                    best, best_score = item, score
+            if best_score >= 0.9:
+                break
+
+        if best is None or best_score < MIN_MATCH_SCORE:
+            LOG.warning(f"No good match for {title} -- {artist} (best score {best_score:.2f})")
+            return None
+
+        artists_str = ", ".join(a["name"] for a in best["artists"])
+        LOG.info(f"Found track: {best['name']} -- {artists_str} <id:{best['id']}> (score {best_score:.2f})")
+        return best["id"]
 
     def _process_track(self, track, tape: dict):
         track_tuple = track.split("--")
@@ -32,35 +99,75 @@ class MixTapeBuilder:
         artist = tape.get("artist") or track_tuple[1].strip()
         return self._find_spotify_track(title, artist)
 
-    def _process_mix_tape(self, tape, min_hit_rate, dryrun):
+    def _process_mix_tape(self, tape, min_hit_rate, dryrun, refresh=False):
         LOG.info("Processing mix tape {id}: {title}".format(**tape))
         tracks = tape["side_a"] + tape["side_b"]
-        spotify_tracks = [self._process_track(track, tape) for track in tracks]
-        spotify_tracks = list(filter(None, spotify_tracks))
+        results = [(track, self._process_track(track, tape)) for track in tracks]
+        spotify_tracks = [track_id for _, track_id in results if track_id]
+        misses = [track for track, track_id in results if not track_id]
+        if misses:
+            self.misses["ICM-{id} {title}".format(**tape)] = misses
 
         if len(spotify_tracks) < len(tracks) * min_hit_rate:
             LOG.warning(
                 f"Aborting playlist creation because only {len(spotify_tracks)} of {len(tracks)} tracks found"
             )
+            return
 
         new_playlist_name = "{title} - ICM-{id}".format(**tape)
 
-        if dryrun:
+        if refresh:
+            playlist_id = tape["spotify_playlist"]
+            owner = self.sp.playlist(playlist_id, fields="owner(id)")["owner"]["id"]
+            if owner != self.user_id:
+                LOG.error(
+                    f"Can't refresh playlist {playlist_id}: it belongs to Spotify user '{owner}', "
+                    f"but you are logged in as '{self.user_id}'"
+                )
+                self.failures.append(f"ICM-{tape['id']}: playlist owned by '{owner}'")
+                return
+            if dryrun:
+                LOG.info(
+                    f"Would refresh playlist {playlist_id} as '{new_playlist_name}' with {len(spotify_tracks)} tracks"
+                )
+            else:
+                self.sp.playlist_change_details(playlist_id, name=new_playlist_name)
+                self.sp.playlist_replace_items(playlist_id, spotify_tracks)
+                LOG.info(f"Refreshed playlist '{new_playlist_name}' with {len(spotify_tracks)} tracks")
+        elif dryrun:
             LOG.info(f"Would create playlist '{new_playlist_name}' with {len(spotify_tracks)} tracks")
         else:
-            playlist = self.sp.user_playlist_create(self.username, name=new_playlist_name)
+            playlist = self.sp.user_playlist_create(self.user_id, name=new_playlist_name)
             if playlist and "id" in playlist:
-                self.sp.user_playlist_add_tracks(self.username, playlist["id"], tracks=spotify_tracks)
+                self.sp.playlist_add_items(playlist["id"], spotify_tracks)
                 tape["spotify_playlist"] = playlist["id"]
                 LOG.info(f"Created playlist '{new_playlist_name}' with {len(spotify_tracks)} tracks")
             else:
-                LOG.error(f"Failed to create playlist '{new_playlist_name}' for user {self.username}")
+                LOG.error(f"Failed to create playlist '{new_playlist_name}' for user {self.user_id}")
 
-    def process_tape_list(self, tape_list, min_hit_rate, dryrun):
+    def process_tape_list(self, tape_list, min_hit_rate, dryrun, refresh=False):
         for tape in tape_list:
-            if "spotify_playlist" in tape:
+            do_refresh = bool(refresh and tape.get("spotify_playlist"))
+            if not do_refresh and "spotify_playlist" in tape:
                 LOG.info(
                     "Skipping mix tape {id}: {title} (already has playlist {spotify_playlist})".format(**tape)
                 )
                 continue
-            self._process_mix_tape(tape, min_hit_rate, dryrun)
+            try:
+                self._process_mix_tape(tape, min_hit_rate, dryrun, refresh=do_refresh)
+            except SpotifyException as e:
+                LOG.error(f"Spotify error on ICM-{tape['id']}: {e.http_status} {e.msg}")
+                self.failures.append(f"ICM-{tape['id']}: Spotify error {e.http_status}")
+        self._report_misses()
+        if self.failures:
+            LOG.error("Failed tapes:\n" + "\n".join(f"  - {f}" for f in self.failures))
+
+    def _report_misses(self):
+        if not self.misses:
+            LOG.info("All tracks matched.")
+            return
+        lines = ["Unmatched tracks:"]
+        for tape, tracks in self.misses.items():
+            lines.append(f"  {tape}")
+            lines.extend(f"    - {t}" for t in tracks)
+        LOG.warning("\n".join(lines))

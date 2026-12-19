@@ -24,7 +24,7 @@
   - Barstool Blues -- Neil Young
   - Will Anything Happen -- Blondie
   - Till the Rivers All Run Dry -- Townshend & Lane
-  - Muswell Hillbilly -- Kinks
+  - Muswell Hillbillies -- Kinks
   - Aja -- Steely Dan
   spotify_playlist: 7LLGqe61KQ6WQgCVAjncJA
 - id: 1
@@ -252,7 +252,7 @@
   - Honky Tonk Masquerade -- Jimmie Dale Gilmore
   spotify_playlist: 6oCM82CEuwDVmVfrcM9eSP
 - id: 8
-  title: 'Classes of Country & Western: Hank Williams / Johnny Cash / Women [4-83]'
+  title: 'Classics of Country & Western: Hank Williams / Johnny Cash / Women [4-83]'
   date: 2025-03-07
   tags: [1980s, country and western]
   comment: ''
@@ -281,7 +281,7 @@
   - Don't Come Home A-Drinkin' -- Loretta Lynn
   - Your Good Girl's Gonna Go Bad -- Tammy Wynette
   - Stand By Your Man -- Tammy Wynette
-  - Rode Garden -- Lynn Anderson
+  - Rose Garden -- Lynn Anderson
   - I'm Not Lisa -- Jessi Colter
   - Boulder to Birmingham -- Emmylou Harris
   - Satin Sheets -- Jeanne Pruett
@@ -289,7 +289,7 @@
   - Somebody Must Have Loved You Right -- Tanya Tucker
   - I Love You So Much It Hurts -- Jerry Lee Lewis
   - Okie From Muskogee -- Merle Haggard
-  - Hungy Eyes -- Merle Haggard
+  - Hungry Eyes -- Merle Haggard
   spotify_playlist: 4G4o1cikPWKRWwjV1WlZb8
 - id: 9
   title: Quiet Jazz [4-82 revised 10-82]
@@ -462,8 +462,43 @@
   - Georgia on My Mind -- Tim Hardin
   - Waiting for a Train -- John Sebastian
   - I'll Change Your Flat Tire, Merle -- Pure Prairie League
-  - Shine On Red Moon -- Leon Redbone
+  - Shine On Harvest Moon -- Leon Redbone
   - No Expectations -- Odetta
   - Brown Eyed Girl -- Johnny Rivers
   - Kansas City -- David Bromberg
   spotify_playlist: 6yQut9HEXuDDNyrQ1TzZj4
+- id: 15
+  title: 'Redone Originals #7'
+  date: 2026-12-19
+  tags: [1990s, covers]
+  comment: ''
+  side_a:
+  - Eight Days A Week -- Lorrie Morgan
+  - Love Is Strange -- K.T. Oslin
+  - Wild Night -- Martha Reeves
+  - Born Under A Bad Sign -- Robben Ford
+  - The Wind Cries Mary -- Richie Sambora
+  - My Way -- Sid Vicious
+  - Daniel -- Wilson Phillips
+  - Your Song -- Rod Stewart
+  - Rawhide -- Dead Kennedys
+  - Deep In The Heart -- MDC
+  - White Rabbit -- The Damned
+  - Fraulein -- Charlie Feathers
+  - You're Right, I'm Left, She's Gone -- Charlie Feathers
+  side_b:
+  - Time Is On My Side -- Keith Richards
+  - Just One Of Those Things -- Ella Fitzgerald
+  - It's All Right With Me -- Ella Fitzgerald
+  - Help Me Make It Through The Night -- Willie Nelson
+  - Lovin' Her Was Easier -- Tompall & The Glaser Brothers
+  - Wear Your Love Like Heaven -- Sarah McLachlan
+  - Good Time Charlie's Got The Blues -- Jerry Lee Lewis
+  - Georgia On My Mind -- David Bromberg
+  - Long Afternoons -- David Bromberg
+  - Knockin' On Heaven's Door -- Guns N' Roses
+  - By The Light Of The Silvery Moon -- Little Richard
+  - Blues Stay Away From Me -- Notting Hillbillies
+  - Singing The Blues -- Jerry Lee Lewis
+  - Over The Rainbow -- Jerry Lee Lewis
+  spotify_playlist: 5S3BCfjafFyCvaAYLDCUOY

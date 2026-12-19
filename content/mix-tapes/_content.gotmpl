@@ -1,4 +1,4 @@
-{{ range .Site.Data.mix_tapes }}
+{{ range hugo.Data.mix_tapes }}
   {{ $params := dict
     "cover" (dict
         "image" (fmt.Printf "/images/mix-tapes/%d/liner.jpg" .id)
