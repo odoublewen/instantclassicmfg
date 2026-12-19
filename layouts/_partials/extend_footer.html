@@ -1,0 +1,20 @@
+{{- /*
+  "/" shortcut: focus the search box on /search/, or go there from any other
+  page (the search page focuses its input on load). Ignored while typing in a
+  field or when a modifier key is held.
+*/ -}}
+<script>
+document.addEventListener('keydown', (e) => {
+    if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
+    const t = e.target;
+    if (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
+    e.preventDefault();
+    const input = document.getElementById('searchInput');
+    if (input) {
+        input.focus();
+        input.select();
+    } else {
+        window.location.href = {{ "search/" | relURL }};
+    }
+});
+</script>

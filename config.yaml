@@ -104,19 +104,22 @@ params:
 #    Text: "Suggest Changes" # edit text
 #    appendFilePath: true # to append file path to Edit link
 
-  # for search
-  # https://fusejs.io/api/options.html
-  fuseOpts:
-    isCaseSensitive: false
-    shouldSort: true
-    location: 0
-    distance: 1000
-    threshold: 0.4
-    minMatchCharLength: 0
-    limit: 10 # refer: https://www.fusejs.io/api/methods.html#search
-    keys: ["title", "permalink", "summary", "content"]
+  # for search (/search/). Fields are read from the index built by
+  # PaperMod's layouts/index.json; "tracks" and "comment" are set per tape
+  # in content/mix-tapes/_content.gotmpl.
+  search:
+    fields: ["title", "tags", "tracks", "comment"]
+    limit: 20
+
+outputs:
+  home: [HTML, RSS, JSON]
+
 menu:
   main:
+    - identifier: search
+      name: search
+      url: /search/
+      weight: 5
     - identifier: categories
       name: categories
       url: /categories/

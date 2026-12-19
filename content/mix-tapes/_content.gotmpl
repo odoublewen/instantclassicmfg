@@ -7,6 +7,8 @@
     "tags" .tags
     "categories" "mix tapes"
     "data" .
+    "tracks" (delimit (append (.side_b | default slice) (.side_a | default slice)) " / ")
+    "comment" .comment
   }}
   {{ $page := dict
     "title" .title
