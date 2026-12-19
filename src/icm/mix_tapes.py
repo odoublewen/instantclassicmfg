@@ -16,6 +16,11 @@ MIN_MATCH_SCORE = 0.5
 # the wrong song (or the right song by someone else) is reported as a miss instead.
 MIN_TITLE_SCORE = 0.7
 MIN_ARTIST_SCORE = 0.6
+# Sound-alike and backing-track releases that credit or name the original artist.
+KARAOKE_RE = re.compile(
+    r"karaoke|in the style of|made popular by|originally performed by|backing (?:version|track)",
+    re.IGNORECASE,
+)
 
 
 def _norm(s: str) -> str:
@@ -44,7 +49,16 @@ def _title_score(item: dict, title: str) -> float:
     return max(_similarity(title, item["name"]), _similarity(title, _clean_title(item["name"])))
 
 
+def _is_imitation(item: dict) -> bool:
+    text = " ".join([item["name"], item.get("album", {}).get("name", "")] + [a["name"] for a in item["artists"]])
+    return bool(KARAOKE_RE.search(text))
+
+
 def _score(item: dict, title: str, artist: str) -> float:
+    # A karaoke artist like "Karaoke - Larry Stewart" contains the real artist's name, so it
+    # would otherwise pass the whole-word artist match.
+    if _is_imitation(item):
+        return 0.0
     title_score = _title_score(item, title)
     artist_score = max((_similarity(artist, a["name"]) for a in item["artists"]), default=0.0)
     # Handwritten credits like "Townshend & Lane" list several artists; compare against all of them too.
