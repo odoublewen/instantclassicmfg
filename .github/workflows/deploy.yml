@@ -44,6 +44,8 @@ jobs:
               run: hugo --minify --gc
 
             - name: Deploy 🚀
+              # PRs only build, as a check; only master publishes to gh-pages.
+              if: github.event_name == 'push' && github.ref == 'refs/heads/master'
               uses: JamesIves/github-pages-deploy-action@v4
               with:
                   branch: gh-pages
