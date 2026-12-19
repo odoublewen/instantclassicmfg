@@ -1,12 +1,12 @@
 ---
 name: add-tape
 description: Add a new mix tape to the catalog from a photo/scan of its handwritten liner notes. Transcribes the tracks into data/mix_tapes.yaml, files the images, and builds the Spotify playlist. Use when the user says /add-tape or asks to add/transcribe a tape.
-argument-hint: <liner photo> [cassette photo]
+argument-hint: <liner photo> [cassette photo] [more liner photos]
 ---
 
 # Add a mix tape from a liner-notes photo
 
-Arguments: `$ARGUMENTS` (liner photo path first, optional cassette photo second). If none were given, ask for the liner photo path.
+Arguments: `$ARGUMENTS` (usually the liner photo first and an optional cassette photo second). If none were given, ask for the liner photo path. Some J-cards are written on both sides, so there may be more than one liner photo: look at each photo to tell which is which, and ask if any are missing. A user may also send the back of the card later, after you have started.
 
 The liner notes are hand-lettered by one person in a neat but idiosyncratic, compressed style. You (the vision model) are the OCR. Use your knowledge of popular music from the 1950s–2000s to resolve ambiguous letters: the right answer is almost always a real song by a real artist.
 
@@ -14,12 +14,27 @@ The liner notes are hand-lettered by one person in a neat but idiosyncratic, com
 
 1. **Next id**: `grep -E '^- id:' data/mix_tapes.yaml | awk '{print $3}' | sort -n | tail -1`, then add 1. Call it `N`.
 
-2. **File the images**: `mkdir -p static/images/mix-tapes/N` and copy the liner photo to `static/images/mix-tapes/N/liner.jpg` and the cassette photo (if given) to `cassette.jpg`. Hugo hard-codes these names and they must be real JPEGs.
-   - **HEIC (iPhone photos)**: convert, don't copy: `heif-convert -q 85 IMG_1234.HEIC static/images/mix-tapes/N/liner.jpg` (from the `libheif-examples` package; it applies the photo's rotation). Leave the original HEIC where it was, and remind the user it's not in the repo.
-   - **Size**: existing images are about 2500 px on the long side and 0.3–1.7 MB. If a JPEG is over ~3 MB, shrink it: `uv run --with pillow python -c "from PIL import Image; im=Image.open('F'); im.thumbnail((2500,2500)); im.save('F', quality=85)"` (with `F` the filed path).
+2. **File the images**: `mkdir -p static/images/mix-tapes/N`, then write the liner photo to `static/images/mix-tapes/N/liner.jpg` and the cassette photo (if given) to `cassette.jpg`. Hugo hard-codes these names, shows only one liner image, and both must be real JPEGs. Leave the originals where they were, and remind the user they're not in the repo.
+   - **Check the real format first**: `file IMG_*`. The extension can lie: iPhone files named `.HEIC` are sometimes JPEGs, and `heif-convert` then fails with "is a JPEG image".
+   - **Real HEIC**: `heif-convert -q 85 IMG_1234.HEIC static/images/mix-tapes/N/liner.jpg` (from the `libheif-examples` package; it applies the photo's rotation).
+   - **JPEG**: copy it, or resize it if it's over ~3 MB. Existing images are about 2500 px on the long side and 0.3–1.7 MB. Always apply the EXIF rotation when re-saving, or the photo can come out sideways:
+     ```
+     uv run --with pillow python -c "from PIL import Image, ImageOps; im=ImageOps.exif_transpose(Image.open('SRC')).convert('RGB'); im.thumbnail((2500,2500)); im.save('DST', quality=85)"
+     ```
+   - **Two-sided liner (front and back photos)**: stitch them side by side into the one `liner.jpg`, front on the left. Scale the back to the front's height, leave a 40 px white gutter, and cap the result at 3200 px wide so the writing stays legible:
+     ```
+     uv run --with pillow python -c "
+     from PIL import Image, ImageOps
+     f=ImageOps.exif_transpose(Image.open('FRONT')).convert('RGB')
+     b=ImageOps.exif_transpose(Image.open('BACK')).convert('RGB')
+     b=b.resize((round(b.width*f.height/b.height), f.height))
+     c=Image.new('RGB',(f.width+b.width+40,f.height),'white'); c.paste(f,(0,0)); c.paste(b,(f.width+40,0))
+     c.thumbnail((3200,3200)); c.save('static/images/mix-tapes/N/liner.jpg',quality=85)"
+     ```
+     Read a downsized copy in the scratchpad to check the result (see id 15).
    - Any other format (PNG, PDF scan): ask the user before converting.
 
-3. **Read the liner image** with the Read tool. If text is too small, crop or zoom: `uv run --with pillow python -c ...` into the scratchpad, never into the repo. Then transcribe it following the **conventions** below.
+3. **Read the liner image** with the Read tool. If text is too small, crop or zoom: `uv run --with pillow python -c ...` into the scratchpad, never into the repo. For a two-sided liner, read each original photo separately rather than the stitched one, which is lower resolution. Then transcribe it following the **conventions** below.
 
 4. **Show the draft before writing it**: show the full YAML entry, then a review table of every line you are not certain about:
 
@@ -30,11 +45,30 @@ The liner notes are hand-lettered by one person in a neat but idiosyncratic, com
 
 5. **Append** the entry to the end of `data/mix_tapes.yaml` (Edit or `cat >>`, not a full YAML rewrite, so formatting of earlier entries is untouched). Do not add `spotify_playlist`; the CLI adds it.
 
-6. **Dry-run Spotify matching**: `uv run icm make-playlists data/mix_tapes.yaml --dryrun`. Read the "Unmatched tracks" summary at the end and any low-score matches for the new tape. For each miss, suggest a fix (a misread title, an alternate artist credit, or a track that simply isn't on Spotify) and, once the user agrees, edit the entry and re-run the dry run.
+6. **Dry-run Spotify matching**: `uv run icm make-playlists data/mix_tapes.yaml --dryrun`. Read the "Unmatched tracks" summary at the end and every match for the new tape with a score below 1.00. The matcher rejects a hit unless the title and the artist each match on their own, so a song that isn't on Spotify shows up as a miss, not as a different song. Still check what each low score actually picked.
+   For each miss, look for the recording on Spotify before calling it missing:
+   ```
+   uv run python -c "
+   from icm.mix_tapes import MixTapeBuilder
+   b = MixTapeBuilder()
+   for q in ['QUERY 1', 'QUERY 2']:
+       print('==', q)
+       for it in b._search(q)[:6]: print('  ', it['name'], '|', ', '.join(a['name'] for a in it['artists']), '|', it['album']['name'])
+   "
+   ```
+   Try the title plus the artist's surname, `artist:Name` alone, and the album the cover came from. Typical fixes from past tapes:
+   - **Spotify's credit differs from the card**: `Tompall Glaser` → `Tompall & The Glaser Brothers`.
+   - **A guest singer in the credit**: `Keith Richards & Sarah Dash` matched the Rolling Stones; `Keith Richards` found the live X-Pensive Winos recording she sang on.
+   - **Spotify's title differs**: MDC's cover is listed as `Deep In The Heart`.
+   - **Not on Spotify at all**: tribute-album tracks often aren't (Rod Stewart's `Your Song` from *Two Rooms*). Leave the line as written; it stays a reported miss.
+
+   Propose the fixes, and once the user agrees, edit the entry and re-run the dry run.
 
 7. **Create the playlist** when the user says go: `uv run icm make-playlists data/mix_tapes.yaml`. (Needs `.env` with Spotify credentials; the first run opens a browser for OAuth.) Confirm the new `spotify_playlist:` id was written to the entry.
 
-8. **Offer** to preview (`hugo server`, if installed) and to commit + push. Only commit and push when the user says yes. Pushing to `master` triggers the GitHub Actions deploy to instantclassicmfg.com.
+8. **Offer** to preview and to commit + push. Only commit and push when the user says yes. Pushing to `master` triggers the GitHub Actions deploy to instantclassicmfg.com; pull requests only build.
+   - **Preview**: `hugo server` needs the PaperMod theme: run `git submodule update --init` first if `themes/PaperMod` is empty. CI pins the Hugo version in `.github/workflows/deploy.yml`; a much older or newer local Hugo may not build.
+   - **Viewing from another machine**: `hugo server --bind 0.0.0.0 --baseURL http://HOSTNAME:1313/`. Without `--baseURL`, links and images point at `localhost` and look broken.
 
 ## Conventions (match existing entries)
 
@@ -56,6 +90,7 @@ Entry shape:
 - **tags**: existing tags include `1970s`, `1980s`, `1990s`, `2000s`, `rock`, `blues`, `soul`, `jazz`, `covers`, `country and western`. Run `grep tags: data/mix_tapes.yaml` for the current set.
 - **Track lines**: `Title -- Artist`, with ` -- ` (space, two hyphens, space) as the separator. The card uses a single dash `-` between title and artist.
 - **Sides**: two columns, left = Side A, right = Side B. Some J-cards have a second "A / B" block lower down; that is a continuation of the same sides, not new sides.
+- **Back of the card**: when the writer runs out of room, the back of the J-card has its own A and B blocks. Those tracks continue the same sides, after the front's tracks. A line can also wrap across the fold: a title at the bottom of the front with no artist may have its artist at the top of the back's B block (id 15: `Knockin' On Heaven's Door` / `Guns N' Roses`).
 - **Wrapped lines**: an indented second line continues the entry above it (often just the artist). Join them.
 - **Ditto marks** (`"` or `''` under an artist) mean the same artist as the line above. A title with no artist on a tape whose title names artists (e.g. "Hank Williams / Johnny Cash / Women") gets its artist from that context and music knowledge.
 - **Artists**: expand abbreviations to the full name: `N. Young` → `Neil Young`, `Allman Bros.` → `Allman Brothers`, `L. Lynn` → `Loretta Lynn`, `J.L. Lewis` → `Jerry Lee Lewis`, `E.L. Harris` → `Emmylou Harris`, `CDMF` → `Coulson, Dean, McGuinness, Flint`. Keep duo credits as written (`Townshend & Lane`).
@@ -70,3 +105,4 @@ Compare these images with their entries in `data/mix_tapes.yaml` if you're unsur
 - `static/images/mix-tapes/8/liner.jpg` → id 8: side A has no artists (they come from the title), side B abbreviations and dittos (`Crazy - "` → Patsy Cline), date `4-83` on the spine.
 - `static/images/mix-tapes/14/liner.jpg` → id 14: printed J-card with a second A/B block that continues each side, initialism artist `CDMF`.
 - `static/images/mix-tapes/13/` → id 13: single-artist tape format.
+- `static/images/mix-tapes/15/liner.jpg` → id 15: two-sided liner stitched side by side (front left, back right); the back adds tracks to both sides, and one artist wraps from the front's last line onto the back.
