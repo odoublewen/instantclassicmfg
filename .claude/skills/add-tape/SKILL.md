@@ -33,6 +33,7 @@ The liner notes are hand-lettered by one person in a neat but idiosyncratic, com
      ```
      Read a downsized copy in the scratchpad to check the result (see id 15).
    - Any other format (PNG, PDF scan): ask the user before converting.
+   - **Crop every image** to the card or cassette, with only a thin margin of background (about 10–30 px at full size) and nothing cut off. Phone photos usually show a lot of table; the older images (ids 0, 12, 14) show the style. Pick the box by drawing a labelled pixel grid on a downsized copy in the scratchpad and reading the card's edges off it. Then build a strip of each edge of the trial crop at full resolution and Read it, to check that no corner, edge or handwriting is clipped (the last line is often written on the card's bottom edge). Crop before resizing: pass `.crop((L,T,R,B))` after `exif_transpose(...)` in the commands above. For a two-sided liner, crop the front and back separately, then stitch them. Ids 16 and 17 were re-cropped this way after they were added uncropped.
 
 3. **Read the liner image** with the Read tool. If text is too small, crop or zoom: `uv run --with pillow python -c ...` into the scratchpad, never into the repo. For a two-sided liner, read each original photo separately rather than the stitched one, which is lower resolution. Then transcribe it following the **conventions** below.
 
