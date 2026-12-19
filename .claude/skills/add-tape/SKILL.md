@@ -14,7 +14,10 @@ The liner notes are hand-lettered by one person in a neat but idiosyncratic, com
 
 1. **Next id**: `grep -E '^- id:' data/mix_tapes.yaml | awk '{print $3}' | sort -n | tail -1`, then add 1. Call it `N`.
 
-2. **File the images**: `mkdir -p static/images/mix-tapes/N` and copy the liner photo to `static/images/mix-tapes/N/liner.jpg` and the cassette photo (if given) to `cassette.jpg`. Hugo hard-codes these names. If an image isn't a JPEG, or is huge (over ~3 MB), tell the user rather than converting it silently.
+2. **File the images**: `mkdir -p static/images/mix-tapes/N` and copy the liner photo to `static/images/mix-tapes/N/liner.jpg` and the cassette photo (if given) to `cassette.jpg`. Hugo hard-codes these names and they must be real JPEGs.
+   - **HEIC (iPhone photos)**: convert, don't copy: `heif-convert -q 85 IMG_1234.HEIC static/images/mix-tapes/N/liner.jpg` (from the `libheif-examples` package; it applies the photo's rotation). Leave the original HEIC where it was, and remind the user it's not in the repo.
+   - **Size**: existing images are about 2500 px on the long side and 0.3–1.7 MB. If a JPEG is over ~3 MB, shrink it: `uv run --with pillow python -c "from PIL import Image; im=Image.open('F'); im.thumbnail((2500,2500)); im.save('F', quality=85)"` (with `F` the filed path).
+   - Any other format (PNG, PDF scan): ask the user before converting.
 
 3. **Read the liner image** with the Read tool. If text is too small, crop or zoom: `uv run --with pillow python -c ...` into the scratchpad, never into the repo. Then transcribe it following the **conventions** below.
 

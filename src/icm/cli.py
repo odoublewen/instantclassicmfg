@@ -6,7 +6,7 @@ from ruamel.yaml import YAML
 from icm.mix_tapes import MixTapeBuilder
 import logging.config
 
-cli = typer.Typer()
+cli = typer.Typer(pretty_exceptions_enable=False)
 
 
 @cli.callback()

@@ -2,6 +2,7 @@ from difflib import SequenceMatcher
 from logging import getLogger
 
 from dotenv import load_dotenv
+from spotipy.exceptions import SpotifyException
 
 load_dotenv()
 from icm.spotify import spotify_auth
@@ -41,6 +42,7 @@ class MixTapeBuilder:
         self.sp = spotify_auth()
         self._user_id = None
         self.misses: dict[str, list[str]] = {}
+        self.failures: list[str] = []
 
     @property
     def user_id(self) -> str:
@@ -98,6 +100,14 @@ class MixTapeBuilder:
 
         if refresh:
             playlist_id = tape["spotify_playlist"]
+            owner = self.sp.playlist(playlist_id, fields="owner(id)")["owner"]["id"]
+            if owner != self.user_id:
+                LOG.error(
+                    f"Can't refresh playlist {playlist_id}: it belongs to Spotify user '{owner}', "
+                    f"but you are logged in as '{self.user_id}'"
+                )
+                self.failures.append(f"ICM-{tape['id']}: playlist owned by '{owner}'")
+                return
             if dryrun:
                 LOG.info(
                     f"Would refresh playlist {playlist_id} as '{new_playlist_name}' with {len(spotify_tracks)} tracks"
@@ -119,16 +129,20 @@ class MixTapeBuilder:
 
     def process_tape_list(self, tape_list, min_hit_rate, dryrun, refresh=False):
         for tape in tape_list:
-            if refresh and tape.get("spotify_playlist"):
-                self._process_mix_tape(tape, min_hit_rate, dryrun, refresh=True)
-                continue
-            if "spotify_playlist" in tape:
+            do_refresh = bool(refresh and tape.get("spotify_playlist"))
+            if not do_refresh and "spotify_playlist" in tape:
                 LOG.info(
                     "Skipping mix tape {id}: {title} (already has playlist {spotify_playlist})".format(**tape)
                 )
                 continue
-            self._process_mix_tape(tape, min_hit_rate, dryrun)
+            try:
+                self._process_mix_tape(tape, min_hit_rate, dryrun, refresh=do_refresh)
+            except SpotifyException as e:
+                LOG.error(f"Spotify error on ICM-{tape['id']}: {e.http_status} {e.msg}")
+                self.failures.append(f"ICM-{tape['id']}: Spotify error {e.http_status}")
         self._report_misses()
+        if self.failures:
+            LOG.error("Failed tapes:\n" + "\n".join(f"  - {f}" for f in self.failures))
 
     def _report_misses(self):
         if not self.misses:
