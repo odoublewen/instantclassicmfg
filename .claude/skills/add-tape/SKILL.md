@@ -1,18 +1,27 @@
 ---
 name: add-tape
-description: Add a new mix tape to the catalog from a photo/scan of its handwritten liner notes. Transcribes the tracks into data/mix_tapes.yaml, files the images, and builds the Spotify playlist. Use when the user says /add-tape or asks to add/transcribe a tape.
-argument-hint: <liner photo> [cassette photo] [more liner photos]
+description: Add one or more mix tapes to the catalog from photos/scans of their handwritten liner notes. Transcribes the tracks into data/mix_tapes.yaml, files the images, and builds the Spotify playlist. Use when the user says /add-tape or asks to add/transcribe a tape.
+argument-hint: <liner photo> [cassette photo] [more liner photos] [next tape's photos ...]
 ---
 
-# Add a mix tape from a liner-notes photo
+# Add mix tapes from liner-notes photos
 
-Arguments: `$ARGUMENTS` (usually the liner photo first and an optional cassette photo second). If none were given, ask for the liner photo path. Some J-cards are written on both sides, so there may be more than one liner photo: look at each photo to tell which is which, and ask if any are missing. A user may also send the back of the card later, after you have started.
+Arguments: `$ARGUMENTS`: the photos for one tape (usually the liner photo first and an optional cassette photo second) or for several tapes at once (e.g. `/add-tape ~/PXL*`). If none were given, ask for the liner photo path. Some J-cards are written on both sides, so there may be more than one liner photo: look at each photo to tell which is which, and ask if any are missing. A user may also send the back of the card later, after you have started.
 
 The liner notes are hand-lettered by one person in a neat but idiosyncratic, compressed style. You (the vision model) are the OCR. Use your knowledge of popular music from the 1950s–2000s to resolve ambiguous letters: the right answer is almost always a real song by a real artist.
 
 ## Steps
 
-1. **Next id**: `grep -E '^- id:' data/mix_tapes.yaml | awk '{print $3}' | sort -n | tail -1`, then add 1. Call it `N`.
+0. **Group the photos into tapes** (always, even for one tape):
+   - Sort the paths by filename. Phone names (Pixel datestamps, iPhone serial numbers) sort in shooting order whatever their format, so this order is reliable.
+   - Make a small thumbnail of each photo in the scratchpad (about 600 px) and Read it. Label each one: liner front, liner back, or cassette.
+   - Each liner front starts a new tape; the cassette and back-of-card photos that follow it belong to that tape. The usual batch is interleaved: liner, cassette, liner, cassette, ...
+   - Show the grouping as a short list (`Tape 1 (id N): PXL_..._181601852 liner, PXL_..._181607907 cassette`) and wait for the user to confirm it before filing anything.
+   - If the photos don't pair up (a tape with no liner, two cassettes in a row, a photo you can't classify), ask rather than guess.
+
+1. **Next id**: `grep -E '^- id:' data/mix_tapes.yaml | awk '{print $3}' | sort -n | tail -1`, then add 1. Call it `N`. For a batch, assign ids up front in photo order: the first tape is `N`, the next `N+1`, and so on.
+
+**Several tapes**: run steps 2–5 for one tape at a time, in id order: file and crop its images, transcribe it, show its draft and review table, apply the user's corrections, and append it before starting the next tape. Keep each review to one tape so corrections can't land on the wrong tape. Then run steps 6–8 once for the whole batch.
 
 2. **File the images**: `mkdir -p static/images/mix-tapes/N`, then write the liner photo to `static/images/mix-tapes/N/liner.jpg` and the cassette photo (if given) to `cassette.jpg`. Hugo hard-codes these names, shows only one liner image, and both must be real JPEGs. Leave the originals where they were, and remind the user they're not in the repo.
    - **Check the real format first**: `file IMG_*`. The extension can lie: iPhone files named `.HEIC` are sometimes JPEGs, and `heif-convert` then fails with "is a JPEG image".
@@ -63,11 +72,12 @@ The liner notes are hand-lettered by one person in a neat but idiosyncratic, com
    - **Spotify's title differs**: MDC's cover is listed as `Deep In The Heart`.
    - **Not on Spotify at all**: tribute-album tracks often aren't (Rod Stewart's `Your Song` from *Two Rooms*). Leave the line as written; it stays a reported miss.
 
-   Propose the fixes, and once the user agrees, edit the entry and re-run the dry run.
+   Propose the fixes, and once the user agrees, edit the entry and re-run the dry run. For a batch, list misses and fixes under each tape's id and title.
 
-7. **Create the playlist** when the user says go: `uv run icm make-playlists data/mix_tapes.yaml`. (Needs `.env` with Spotify credentials; the first run opens a browser for OAuth.) Confirm the new `spotify_playlist:` id was written to the entry.
+7. **Create the playlist** when the user says go: `uv run icm make-playlists data/mix_tapes.yaml`. (Needs `.env` with Spotify credentials; the first run opens a browser for OAuth.) It skips tapes that already have a playlist, so one run covers a whole batch. Confirm the new `spotify_playlist:` id was written to each new entry.
 
 8. **Offer** to preview and to commit + push. Only commit and push when the user says yes. Pushing to `master` triggers the GitHub Actions deploy to instantclassicmfg.com; pull requests only build.
+   - **Commits**: one commit per tape, `Add mix tape N: Title`, holding that tape's images and its YAML entry. For a batch, stage each tape's entry on its own (e.g. `git add -p data/mix_tapes.yaml`, or append and commit tapes one at a time), then push once at the end.
    - **Preview**: `hugo server` needs the PaperMod theme: run `git submodule update --init` first if `themes/PaperMod` is empty. CI pins the Hugo version in `.github/workflows/deploy.yml`; a much older or newer local Hugo may not build.
    - **Viewing from another machine**: `hugo server --bind 0.0.0.0 --baseURL http://HOSTNAME:1313/`. Without `--baseURL`, links and images point at `localhost` and look broken.
 
