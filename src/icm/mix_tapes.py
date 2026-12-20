@@ -1,4 +1,5 @@
 import re
+import unicodedata
 from difflib import SequenceMatcher
 from logging import getLogger
 
@@ -54,6 +55,18 @@ def _is_imitation(item: dict) -> bool:
     return bool(KARAOKE_RE.search(text))
 
 
+def _fold(s: str) -> str:
+    # "Gábor Szabó" -> "gabor szabo"
+    return _norm("".join(c for c in unicodedata.normalize("NFKD", s) if not unicodedata.combining(c)))
+
+
+def _surname_in_credit(item: dict, artist: str) -> bool:
+    # Close enough to allow the card's misspellings ("Stevie Ray Vaughn"), not a different name ("Grean").
+    words = _fold(artist).split()
+    credit = _fold(" ".join(a["name"] for a in item["artists"])).split()
+    return bool(words) and any(SequenceMatcher(None, words[-1], w).ratio() >= 0.8 for w in credit)
+
+
 def _score(item: dict, title: str, artist: str) -> float:
     # A karaoke artist like "Karaoke - Larry Stewart" contains the real artist's name, so it
     # would otherwise pass the whole-word artist match.
@@ -63,9 +76,19 @@ def _score(item: dict, title: str, artist: str) -> float:
     artist_score = max((_similarity(artist, a["name"]) for a in item["artists"]), default=0.0)
     # Handwritten credits like "Townshend & Lane" list several artists; compare against all of them too.
     artist_score = max(artist_score, _similarity(artist, ", ".join(a["name"] for a in item["artists"])))
+    # A fuzzy artist match can pass on a shared first name alone ("Charles Gross" vs "Charles Brown",
+    # "David Lindley" vs "David J"), so below a full match the card's last name must be in the credit.
+    if artist_score < 1.0 and not _surname_in_credit(item, artist):
+        return 0.0
     if title_score < MIN_TITLE_SCORE or artist_score < MIN_ARTIST_SCORE:
         return 0.0
     return 0.6 * title_score + 0.4 * artist_score
+
+
+def _credit_closeness(item: dict, artist: str) -> float:
+    # Tie-break between equal scores: the whole-word artist match gives "Wyclef Jean, The Neville
+    # Brothers" the same 1.0 as "The Neville Brothers", so prefer the credit closest to the card's.
+    return SequenceMatcher(None, _norm(artist), _norm(", ".join(a["name"] for a in item["artists"]))).ratio()
 
 
 class MixTapeBuilder:
@@ -90,12 +113,15 @@ class MixTapeBuilder:
 
     def _find_spotify_track(self, title, artist):
         LOG.info(f"Searching for {title} -- {artist}")
-        best, best_score = None, 0.0
+        best, best_score, best_closeness = None, 0.0, 0.0
         for query in (f"track:{title} artist:{artist}", f"{title} {artist}"):
             for item in self._search(query):
                 score = _score(item, title, artist)
-                if score > best_score:
-                    best, best_score = item, score
+                if score == 0.0:
+                    continue
+                closeness = _credit_closeness(item, artist)
+                if (score, closeness) > (best_score, best_closeness):
+                    best, best_score, best_closeness = item, score, closeness
             if best_score >= 0.9:
                 break
 
